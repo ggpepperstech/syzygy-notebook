@@ -19,8 +19,17 @@ export const tools = [
   {
     name: 'read_notebook',
     description:
-      'Read a live notebook by notebookId from list_notebooks. If nextAfterCellId is present, use it as afterCellId with the same notebookId.',
+      'Read a live notebook by notebookId from list_notebooks. If nextAfterCellId is present, use it as afterCellId with the same notebookId. Oversized cells have sourceTooLarge and a short sourcePreview. Only full source can be used as expectedSource.',
     inputSchema: schema({ notebookId, afterCellId: id }, ['notebookId'])
+  },
+  {
+    name: 'read_cell',
+    description:
+      'Read one cell by its ID before editing it. If nextCursor is present, pass it as cursor with the same notebook and cell IDs. Join the source chunks until there is no nextCursor. sourceHash is the SHA-256 of the full cell source. If the cell changes during the read, restart without a cursor.',
+    inputSchema: schema(
+      { notebookId, cellId, cursor: { type: 'string', minLength: 1, maxLength: 80 } },
+      ['notebookId', 'cellId']
+    )
   },
   {
     name: 'insert_cell',
@@ -35,13 +44,14 @@ export const tools = [
   },
   {
     name: 'edit_cell',
-    description: 'Replace the source of a cell. Pass its exact expectedSource from read_notebook.',
+    description:
+      'Replace the source of a cell. Use read_cell to read the target first and pass its exact full source as expectedSource.',
     inputSchema: schema({ notebookId, cellId, expectedSource, source })
   },
   {
     name: 'run_cell',
     description:
-      'Run one existing Python cell and return its text output. Pass its exact expectedSource from read_notebook. An executed result may report that output was not attached. Use the returned output and do not retry solely because attachment failed.',
+      'Run one existing Python cell and return its text output. Pass its exact full source as expectedSource. An executed result may report that output was not attached. Use the returned output and do not retry solely because attachment failed.',
     inputSchema: schema({ notebookId, cellId, expectedSource })
   },
   {

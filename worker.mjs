@@ -1,14 +1,22 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
-import { MAX_MESSAGE, publishSocket, readJson, runtimePaths } from './local-ipc.mjs'
+import {
+  MAX_MESSAGE,
+  WINDOWS_PIPE_PREFIX,
+  publishSocket,
+  readJson,
+  runtimePaths
+} from './local-ipc.mjs'
 import { startKernel, waitForRequest } from './kernel.mjs'
 import { validateTool } from './tools.mjs'
 
 const leaseMs = 90_000
 const editorReplyMs = 8_000
 const runReplyMs = 115_000
+const windows = process.platform === 'win32'
+const defaultPython = windows ? 'python' : 'python3'
 let dispose
 
 export default function activate(orca) {
@@ -225,7 +233,7 @@ export default function activate(orca) {
         if (!sessions.has(session.notebookId)) {
           throw new Error('Notebook session ended.')
         }
-        session.kernel = startKernel((typeof python === 'string' && python.trim()) || 'python3')
+        session.kernel = startKernel((typeof python === 'string' && python.trim()) || defaultPython)
       }
       return await session.kernel.run(input.source, signal, () => {
         signal?.throwIfAborted()
@@ -267,9 +275,22 @@ export async function deactivate() {
 
 async function openBridge(dispatch) {
   const { directory, locator } = runtimePaths()
-  const socketDir = await mkdtemp(join(directory, 'n-'))
-  const socketPath = join(socketDir, 's')
+  const socketDir = windows ? undefined : await mkdtemp(join(directory, 'n-'))
+  const socketPath = socketDir
+    ? join(socketDir, 's')
+    : `${WINDOWS_PIPE_PREFIX}${randomBytes(16).toString('hex')}`
+  // Windows pipe names are machine-wide. Require a secret kept in the user's local app data.
+  const token = windows ? randomBytes(32).toString('hex') : undefined
+  const authorization = token && Buffer.from(`Bearer ${token}`)
   const server = createServer(async (request, response) => {
+    if (authorization) {
+      const provided = Buffer.from(request.headers.authorization ?? '')
+      if (provided.length !== authorization.length || !timingSafeEqual(provided, authorization)) {
+        response.writeHead(401, { 'Content-Type': 'application/json', Connection: 'close' })
+        response.end(JSON.stringify({ error: 'Notebook bridge authorization failed.' }))
+        return
+      }
+    }
     const agent = new AbortController()
     response.on('close', () => agent.abort())
     let result
@@ -294,16 +315,16 @@ async function openBridge(dispatch) {
       server.once('error', reject)
       server.listen(socketPath, resolve)
     })
-    await publishSocket(locator, socketPath)
+    await publishSocket(locator, token ? { socketPath, token } : socketPath)
   } catch (error) {
     server.close()
-    await rm(socketDir, { recursive: true, force: true })
+    if (socketDir) await rm(socketDir, { recursive: true, force: true })
     throw error
   }
   return {
     async close() {
       await new Promise((resolve) => server.close(resolve))
-      await rm(socketDir, { recursive: true, force: true })
+      if (socketDir) await rm(socketDir, { recursive: true, force: true })
     }
   }
 }

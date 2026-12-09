@@ -1,42 +1,66 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { lstatSync, mkdirSync, realpathSync } from 'node:fs'
-import { readFile, rename, writeFile } from 'node:fs/promises'
+import { readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 
+const windows = process.platform === 'win32'
+const pluginPath = windows ? realpathSync.native(import.meta.dirname) : realpathSync(import.meta.dirname)
 const key = createHash('sha256')
-  .update(realpathSync(import.meta.dirname))
+  .update(pluginPath)
   .digest('hex')
   .slice(0, 16)
 
 export const MAX_MESSAGE = 768 * 1024
+export const WINDOWS_PIPE_PREFIX = '\\\\.\\pipe\\syzygy-notebook-'
 
 export function runtimePaths() {
-  if (typeof process.getuid !== 'function') {
-    throw new Error('Syzygy Notebook requires a local Linux or macOS desktop.')
+  const localAppData = process.env.LOCALAPPDATA || join(homedir(), 'AppData', 'Local')
+  const directory = windows
+    ? join(localAppData, 'Syzygy Notebook')
+    : join(homedir(), '.orca-notebook-mcp')
+  if (!isAbsolute(directory)) {
+    throw new Error('Syzygy Notebook requires an absolute user data directory.')
   }
-  const directory = join(homedir(), '.orca-notebook-mcp')
   mkdirSync(directory, { mode: 0o700, recursive: true })
   const info = lstatSync(directory)
-  if (!info.isDirectory() || info.uid !== process.getuid() || (info.mode & 0o077) !== 0) {
+  if (
+    !info.isDirectory() ||
+    (!windows && (info.uid !== process.getuid() || (info.mode & 0o077) !== 0))
+  ) {
     throw new Error('Syzygy Notebook requires its runtime directory to be private to your user.')
   }
   return { directory, locator: join(directory, `${key}.json`) }
 }
 
-export async function publishSocket(locator, socketPath) {
+export async function publishSocket(locator, endpoint) {
   const temporary = `${locator}.${randomUUID()}`
-  await writeFile(temporary, JSON.stringify(socketPath), { mode: 0o600, flag: 'wx' })
-  await rename(temporary, locator)
+  try {
+    await writeFile(temporary, JSON.stringify(endpoint), { mode: 0o600, flag: 'wx' })
+    await rename(temporary, locator)
+  } finally {
+    await rm(temporary, { force: true })
+  }
 }
 
-export async function readSocket() {
+export async function readConnection() {
   const { directory, locator } = runtimePaths()
-  const socketPath = JSON.parse(await readFile(locator, 'utf8'))
-  if (typeof socketPath !== 'string' || !socketPath.startsWith(join(directory, 'n-'))) {
-    throw new Error('Invalid notebook worker address.')
+  const endpoint = JSON.parse(await readFile(locator, 'utf8'))
+  if (windows) {
+    const { socketPath, token } = endpoint ?? {}
+    if (
+      typeof socketPath === 'string' &&
+      socketPath.startsWith(WINDOWS_PIPE_PREFIX) &&
+      /^[a-f0-9]{32}$/.test(socketPath.slice(WINDOWS_PIPE_PREFIX.length)) &&
+      typeof token === 'string' &&
+      /^[a-f0-9]{64}$/.test(token)
+    ) {
+      return { socketPath, headers: { Authorization: `Bearer ${token}` } }
+    }
+  } else if (typeof endpoint === 'string' && endpoint.startsWith(join(directory, 'n-'))) {
+    return { socketPath: endpoint }
   }
-  return socketPath
+  throw new Error('Invalid notebook worker address.')
 }
 
 export async function readJson(stream) {

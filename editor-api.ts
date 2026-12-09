@@ -24,6 +24,7 @@ export type ToolRequest = {
     expectedSource: string
     cellId: string
     afterCellId?: string
+    cursor?: string
     kind: 'code' | 'markdown'
   }
 }

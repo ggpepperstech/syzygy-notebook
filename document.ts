@@ -21,6 +21,24 @@ export type DocumentEditGuard = {
   admit(): Promise<unknown>
 }
 
+const maxSourcePreviewLength = 512
+// Even with JSON escaping, this stays below the 48 KiB source page budget.
+const cellSourceChunkLength = 8000
+
+function previewCellSource(cell: IpynbCell): string {
+  const opening = cell.source
+    .trimStart()
+    .slice(0, maxSourcePreviewLength)
+    .replace(/[\uD800-\uDBFF]$/, '')
+  if (cell.kind === 'code' && cell.language === 'python') {
+    const comments = opening.match(/^(?:[ \t]*#[^\n]*(?:\n|$))+/)?.[0]
+    if (comments) {
+      return comments.trimEnd()
+    }
+  }
+  return opening.split('\n', 1)[0]
+}
+
 export class NotebookDocument {
   readonly drafts = new Map<string, Draft>()
   readonly conflicts = new Set<string>()
@@ -175,6 +193,41 @@ export class NotebookDocument {
     return result
   }
 
+  async readCell(cellId: string, cursor?: string) {
+    const { cell } = this.cell(cellId)
+    const { source, kind, executionCount } = cell
+    const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(source))
+    const sourceHash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0'))
+      .join('')
+    let start = 0
+    if (cursor !== undefined) {
+      const match = /^([0-9a-f]{64}):([1-9]\d*)$/.exec(cursor)
+      if (!match) {
+        throw new Error('Invalid cell read cursor.')
+      }
+      if (match[1] !== sourceHash) {
+        throw new Error('Cell source changed during the read. Restart read_cell without a cursor.')
+      }
+      start = Number(match[2])
+      if (start >= source.length || (source.codePointAt(start - 1) ?? 0) > 0xffff) {
+        throw new Error('Invalid cell read cursor.')
+      }
+    }
+    let end = Math.min(start + cellSourceChunkLength, source.length)
+    if ((source.codePointAt(end - 1) ?? 0) > 0xffff) {
+      end -= 1
+    }
+    return {
+      cellId,
+      kind,
+      executionCount,
+      source: source.slice(start, end),
+      sourceHash,
+      ...(this.conflicts.has(cellId) ? { conflictingDraft: true } : {}),
+      ...(end < source.length ? { nextCursor: `${sourceHash}:${end}` } : {})
+    }
+  }
+
   readPage(notebookId: string, afterCellId?: string) {
     const { cells, language } = this.notebook
     const start = afterCellId === undefined ? 0 : this.cell(afterCellId).index + 1
@@ -195,7 +248,7 @@ export class NotebookDocument {
         if (page.length > 0) {
           break
         }
-        page.push({ ...info, sourceTooLarge: true })
+        page.push({ ...info, sourceTooLarge: true, sourcePreview: previewCellSource(cell) })
         break
       }
       if (bytes + size > 48 * 1024) {

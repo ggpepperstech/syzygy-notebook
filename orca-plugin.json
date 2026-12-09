@@ -33,7 +33,7 @@
         "title": "Python executable",
         "description": "Path to a local Python executable with ipykernel installed.",
         "type": "string",
-        "default": "python3"
+        "default": ""
       }
     ]
   }

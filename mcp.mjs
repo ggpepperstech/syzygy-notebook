@@ -1,6 +1,6 @@
 import { request } from 'node:http'
 import { createInterface } from 'node:readline'
-import { readJson, readSocket } from './local-ipc.mjs'
+import { readConnection, readJson } from './local-ipc.mjs'
 import { tools, validateTool } from './tools.mjs'
 
 const active = new Map()
@@ -8,9 +8,9 @@ const unknownOutcome = () =>
   new Error('Notebook worker did not confirm the outcome. Check the notebook before retrying.')
 
 async function callWorker(name, args, signal) {
-  let socketPath
+  let connection
   try {
-    socketPath = await readSocket()
+    connection = await readConnection()
   } catch (error) {
     if (name === 'list_notebooks' && error.code === 'ENOENT') {
       return { notebooks: [] }
@@ -21,7 +21,7 @@ async function callWorker(name, args, signal) {
   const body = JSON.stringify({ name, args })
   return new Promise((resolve, reject) => {
     const message = request(
-      { socketPath, method: 'POST', path: '/tool', agent: false, signal },
+      { ...connection, method: 'POST', path: '/tool', agent: false, signal },
       (response) => {
         readJson(response).then(
           ({ result, error }) => {

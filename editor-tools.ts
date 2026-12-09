@@ -106,6 +106,11 @@ export function executeDocumentTool(
       await model.initialize(guard)
       return model.readPage(notebookId, args.afterCellId)
     }
+    if (name === 'read_cell') {
+      const result = await model.readCell(args.cellId, args.cursor)
+      guard.check()
+      return result
+    }
     if (name === 'insert_cell' && request.cellId) {
       return insertCell(model, args.kind, args.source, args.afterCellId, request.cellId, guard)
     }

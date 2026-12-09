@@ -6,16 +6,18 @@ Syzygy Notebook adds an optional `.ipynb` editor to Orca desktop. Open a noteboo
 
 ## Local development load
 
-Use Orca 1.4.276 or newer with isolated plugin frames, Node.js 22 or newer, and a local Python interpreter with `ipykernel`. This prototype uses private Unix sockets on Linux and macOS. The development folder includes its browser bundle and needs no package installation to load.
+Use Orca 1.4.276 or newer with isolated plugin frames, Node.js 22 or newer, and a local Python interpreter with `ipykernel`. The bridge uses authenticated named pipes on native Windows and private Unix sockets on Linux and macOS. The development folder includes its browser bundle and needs no package installation to load.
 
 Version 0.1 supports in-place development loading only. Use `orca plugin dev load` for this folder. Orca's managed installer copies the worker into its version store and passes the manifest's stdio command and arguments through unchanged. A configured manifest still starts the source adapter, whose socket lookup is specific to the source folder. Managed installation needs Orca to resolve the adapter entry against the active plugin root and supply the resolved path to the local stdio launch.
 
 1. Run `node configure.mjs` from the project root before the first load. This writes the `notebook` MCP contribution into your working copy of `orca-plugin.json` with absolute paths to your Node executable and the adapter, so Orca can launch it from any working directory. Keep this machine-specific change local and rerun the command after moving the checkout or changing Node installations.
 2. Run `orca plugin validate .` and `orca plugin dev load .` from this directory using your Orca CLI. Review and approve the development plugin when Orca presents the grant. Wait for the server to appear under **From plugins** in **Settings → MCP servers** and check the name Orca assigned it. Enable it for your agent and workspace there.
-3. Set **Python executable** in Syzygy Notebook's plugin settings to the interpreter that has `ipykernel`. The default is `python3`. A temporary virtual environment works. The kernel starts in your home directory because the editor API gives the frame the buffer without a filesystem path.
+3. Set **Python executable** in Syzygy Notebook's plugin settings to the interpreter that has `ipykernel`. A blank setting uses `python` on Windows and `python3` on Linux and macOS. To use a Windows virtual environment, enter the full path to its `Scripts\python.exe`. The kernel starts in your home directory because the editor API gives the frame the buffer without a filesystem path.
 4. Open `demo.ipynb` in **Syzygy Notebook**. Run the first cell in the editor, select **Connect agent**, and start a fresh local Orca agent session that supports MCP.
 
 **Connect agent** allows local clients of the MCP bridge to read, change, and execute cells in that notebook. Call `list_notebooks` to discover connected sessions. The first eight characters of each `notebookId` match the ID shown next to **Agent connected** in the editor. Pass the full ID to `read_notebook`, `edit_cell`, `insert_cell`, `run_cell`, and `get_cell_outputs`. Orca focus has no effect on routing. **Disconnect agent** revokes that session's tool access and keeps its editor kernel available. A cell already executing may still finish and update its live buffer.
+
+Use `read_cell` to get the full source of a target cell before editing. If the response includes `nextCursor`, pass it back as `cursor` with the same notebook and cell IDs and concatenate the source chunks in order. Each response includes `sourceHash`, the SHA-256 of the full cell source. `edit_cell` and `run_cell` still take the full source as `expectedSource`.
 
 Disconnect, request expiry and MCP cancellation stop requests that are still waiting for permission to write or for the kernel to be ready. If Orca already authorized the write or submitted Python before the request stopped, the change or execution may have taken effect. Inspect the notebook before retrying an unknown outcome. A client that stops waiting without sending cancellation or closing its transport may leave the worker waiting until its own deadline.
 
@@ -23,7 +25,7 @@ Supply a unique `operationId` for each intended `insert_cell` and reuse it only 
 
 `run_cell` reports `execution: "executed"` after Python finishes and returns the run's text and execution count. The Python `status` is `ok` or `error`. The separate `attachment.status` can be `attached`, `not_attached`, or `unknown` if Orca did not confirm the write. A changed source or competing output can leave the run's output unattached and the newer cell intact. Use the returned output in that case. Retrying to attach the output would run the Python again. The running cell is read-only in its editor frame while other cells remain editable.
 
-The public custom editor API gives the plugin an editor session and buffer text, with no file name or worktree identity. The MCP contribution declares a local command and arguments, with no authenticated worktree identity for the caller. The socket is private to your OS user, so clicking **Connect agent** makes that notebook accessible to local clients of the bridge under that user, including clients in other worktrees. Connect only while you want that access.
+The public custom editor API gives the plugin an editor session and buffer text, with no file name or worktree identity. The MCP contribution declares a local command and arguments, with no authenticated worktree identity for the caller. Clicking **Connect agent** makes that notebook accessible to local clients of the bridge under your OS user, including clients in other worktrees. On Windows the bridge keeps its pipe credential in the user's local application data folder. Connect only while you want that access.
 
 ### Keep multiple sessions open
 
@@ -44,7 +46,7 @@ Draft copies are stored in plain text in the plugin's isolated browser storage. 
 
 Python and Markdown editing use Orca's editor typography and syntax colors from its Markdown preview. Enter or double-click a Markdown cell to edit its source, and Escape returns to the rendered cell. In Python, Tab inserts four spaces, Enter carries indentation forward, Cmd/Ctrl+Enter runs in place, and Shift+Enter runs and advances focus. Existing notebook metadata, cell metadata, attachments and output bundles survive source edits. Old or duplicate cell IDs are repaired in the live buffer and persist on save.
 
-Completed outputs support plain text, sanitized Markdown, PNG, JPEG, WebP and GIF. Markdown links and external or attached images in Markdown are displayed as text. Raw HTML, SVG, widgets, live display updates and streaming are outside the prototype. The MCP output tool returns text. Running a cell replaces that cell's outputs and is capped at 16,384 source characters and 512 KiB of accumulated output. The editor only renders stored raster outputs whose encoded payload is at most 2 MiB. Browser, mobile, remote hosts, and Windows are outside verification scope.
+Completed outputs support plain text, sanitized Markdown, PNG, JPEG, WebP and GIF. Markdown links and external or attached images in Markdown are displayed as text. Raw HTML, SVG, widgets, live display updates and streaming are outside the prototype. The MCP output tool returns text. Running a cell replaces that cell's outputs and is capped at 16,384 source characters and 512 KiB of accumulated output. The editor only renders stored raster outputs whose encoded payload is at most 2 MiB. The bridge integration test runs with `node --test`. The native Windows desktop smoke test is still pending. Browser, mobile and remote hosts are outside verification scope.
 
 ## Editor bundle
 
