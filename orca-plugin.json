@@ -1,0 +1,39 @@
+{
+  "manifestVersion": 2,
+  "execution": "trusted-worker",
+  "id": "notebook-mcp",
+  "name": "Syzygy Notebook",
+  "version": "0.1.0",
+  "description": "Edit a local Python notebook and share its live cells and kernel with an agent.",
+  "engines": {
+    "orca": ">=1.4.276"
+  },
+  "pluginApi": 1,
+  "main": "worker.mjs",
+  "capabilities": [
+    {
+      "kind": "settings:own"
+    }
+  ],
+  "contributes": {
+    "customEditors": [
+      {
+        "id": "notebook",
+        "title": "Syzygy Notebook",
+        "extensions": [".ipynb"],
+        "priority": "option",
+        "frame": "isolated",
+        "entry": "editor.ts"
+      }
+    ],
+    "settings": [
+      {
+        "key": "python",
+        "title": "Python executable",
+        "description": "Path to a local Python executable with ipykernel installed.",
+        "type": "string",
+        "default": "python3"
+      }
+    ]
+  }
+}

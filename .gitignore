@@ -1,0 +1,7 @@
+!dist/
+!dist/rendering.mjs
+!dist/rendering.d.mts
+/node_modules/
+/.orca/
+/.venv/
+__pycache__/

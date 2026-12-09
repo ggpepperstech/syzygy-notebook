@@ -1,0 +1,14 @@
+{
+  "name": "syzygy-notebook",
+  "private": true,
+  "scripts": {
+    "build": "esbuild rendering-vendor.mjs --bundle --minify --format=esm --legal-comments=inline --banner:js=\"/* oxlint-disable typescript/switch-exhaustiveness-check -- Generated upstream code. */\" --outfile=dist/rendering.mjs"
+  },
+  "devDependencies": {
+    "dompurify": "3.5.1",
+    "esbuild": "0.28.2",
+    "highlight.js": "11.11.1",
+    "lowlight": "3.3.0",
+    "marked": "17.0.6"
+  }
+}
