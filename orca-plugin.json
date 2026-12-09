@@ -3,6 +3,7 @@
   "execution": "trusted-worker",
   "id": "notebook-mcp",
   "name": "Syzygy Notebook",
+  "icon": "icon.png",
   "version": "0.1.0",
   "description": "Edit a local Python notebook and share its live cells and kernel with an agent.",
   "engines": {

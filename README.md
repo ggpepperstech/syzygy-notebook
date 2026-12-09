@@ -1,5 +1,7 @@
 # Syzygy Notebook
 
+<img src="icon.png" alt="Syzygy Notebook icon" width="96" height="96">
+
 Syzygy Notebook adds an optional `.ipynb` editor to Orca desktop. Open a notebook and select **Syzygy Notebook** from the editor view toggle. Each mounted Syzygy Notebook editor has its own live Orca buffer and persistent Python kernel. The user and agent share that editor's kernel.
 
 ## Local development load
